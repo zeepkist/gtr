@@ -31,6 +31,7 @@ public partial class GhostRecorder
     private const int FrameBlockSize = 512;
 
     private readonly PlayerLoopService _playerLoopService;
+    private readonly RecordingTimingEligibility _submissionTiming = new();
     private StructFrameBuffer<Frame> _frames = new(FrameBlockSize);
     private bool _sealed;
     private HashSet<string> _encounteredMaterialPhysicsNames;
@@ -61,6 +62,8 @@ public partial class GhostRecorder
     {
         if (_sealed || _updateToken != null)
             return;
+
+        _submissionTiming.Start(Time.timeScale, Time.fixedDeltaTime);
         _updateToken = _playerLoopService.SubscribeUpdate(Update);
         _fixedUpdateToken = _playerLoopService.SubscribeFixedUpdate(FixedUpdate);
 
@@ -93,6 +96,7 @@ public partial class GhostRecorder
 
     private void Update()
     {
+        HasValidSubmissionTiming();
         if (_setupCar == null || _readyToReset == null)
             return;
 
@@ -104,12 +108,18 @@ public partial class GhostRecorder
 
     private void FixedUpdate()
     {
+        HasValidSubmissionTiming();
         if (_finishCaptured) return;
         if (_setupCar == null || _readyToReset == null)
             return;
 
         CaptureFrame(_readyToReset.ticker.what_ticker);
     }
+
+    internal void InvalidateSubmissionTiming() => _submissionTiming.RestrictedControlUsed();
+
+    internal bool HasValidSubmissionTiming() =>
+        _submissionTiming.Observe(Time.timeScale, Time.fixedDeltaTime);
 
     public void CaptureFinishFrame(float finishTime)
     {

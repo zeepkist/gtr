@@ -134,7 +134,7 @@ public class ConfigService : IEagerService
             "1. Records - General",
             "1. Submit Records",
             true,
-            "Should records be submitted");
+            "Submit records from online races and solo Adventure or Workshop Free Play.");
         ShowRecordSubmitMessage = config.Bind(
             "1. Records - General",
             "3. Show Record Submit Message",

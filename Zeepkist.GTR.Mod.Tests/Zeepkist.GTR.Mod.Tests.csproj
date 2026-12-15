@@ -130,6 +130,7 @@
     <Compile Include="..\UI\Timeline\TimelineScrollStep.cs" Link="Source\TimelineScrollStep.cs" />
     <Compile Include="..\Ghosting\Recording\SurfaceKeyNormalizer.cs" Link="Source\SurfaceKeyNormalizer.cs" />
     <Compile Include="..\Ghosting\Recording\RecordSubmissionEligibility.cs" Link="Source\RecordSubmissionEligibility.cs" />
+    <Compile Include="..\Ghosting\Recording\RecordingTimingEligibility.cs" Link="Source\RecordingTimingEligibility.cs" />
     <Compile Include="..\Ghosting\Recording\RecordFeedbackFormatter.cs" Link="Source\RecordFeedbackFormatter.cs" />
     <Compile Include="..\Ghosting\Recording\MaterialPhysicsState.cs" Link="Source\MaterialPhysicsState.cs" />
     <Compile Include="..\Ghosting\Recording\MaterialPhysicsStateResolver.cs" Link="Source\MaterialPhysicsStateResolver.cs" />

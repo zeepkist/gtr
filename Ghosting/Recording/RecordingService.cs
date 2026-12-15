@@ -12,6 +12,7 @@ using TNRD.Zeepkist.GTR.Core;
 using TNRD.Zeepkist.GTR.Messaging;
 using TNRD.Zeepkist.GTR.GraphQL;
 using TNRD.Zeepkist.GTR.Ghosting.Readers;
+using TNRD.Zeepkist.GTR.Patching.Patches;
 using TNRD.Zeepkist.GTR.Utilities;
 using ZeepkistClient;
 using ZeepSDK.External.Cysharp.Threading.Tasks;
@@ -51,8 +52,23 @@ public class RecordingService : IEagerService, IDisposable
         public bool Captured;
     }
 
-    private bool IsPlayingOnline => ZeepkistNetwork.IsConnectedToGame;
-    private bool CanRecord => _configService.CaptureValidationFixtures.Value || (IsPlayingOnline && _configService.SubmitRecords.Value);
+    private bool CanRecord
+    {
+        get
+        {
+            if (_configService.CaptureValidationFixtures.Value)
+                return true;
+            if (!_configService.SubmitRecords.Value)
+                return false;
+
+            PlayerManager player = PlayerManager.Instance;
+            LevelScriptableObject level = LevelApi.CurrentLevel;
+            return RecordSubmissionEligibility.AllowsMode(ZeepkistNetwork.IsConnectedToGame,
+                player?.amountOfPlayers ?? 0,
+                player != null && player.singlePlayer && player.currentMaster?.currentLevelMode is LevelMode_TimeTrial,
+                level == null || level.IsTestLevel);
+        }
+    }
 
     public RecordingService(
         MessengerService messengerService,
@@ -77,6 +93,7 @@ public class RecordingService : IEagerService, IDisposable
         RacingApi.RoundEnded += OnRoundEnded;
         RacingApi.Quit += OnRoundEnded;
         MultiplayerApi.DisconnectedFromGame += OnRoundEnded;
+        RecordingTimingControls.Used += OnRestrictedTimingUsed;
     }
 
     private void OnPlayerSpawned()
@@ -104,20 +121,32 @@ public class RecordingService : IEagerService, IDisposable
 
     private void OnCrossedFinishLine(float time)
     {
-        if (!CanRecord)
-            return;
-
-        if (_activeGhostRecorder == null)
-            return;
-
-        _logger.LogInformation("Stopping recorder");
         GhostRecorder recorder = _activeGhostRecorder;
         _activeGhostRecorder = null;
+        if (recorder == null)
+            return;
+        if (!CanRecord)
+        {
+            recorder.Stop();
+            return;
+        }
+
+        if (!_configService.CaptureValidationFixtures.Value && !recorder.HasValidSubmissionTiming())
+        {
+            recorder.Stop();
+            _logger.LogInformation("Discarding record because pause or time controls were used");
+            _messengerService.LogWarning("Run discarded. Pause menu or time controls used.");
+            return;
+        }
+
+        _logger.LogInformation("Stopping recorder");
         PendingRecording pending;
         try { pending = PrepareSubmission(); }
         catch (Exception error) { recorder.Stop(); ReportPublishingFailure(error).Forget(); return; }
         SubmitAfterTrigger(recorder, pending).Forget();
     }
+
+    private void OnRestrictedTimingUsed() => _activeGhostRecorder?.InvalidateSubmissionTiming();
 
     private async UniTaskVoid SubmitAfterTrigger(GhostRecorder recorder, PendingRecording pending)
     {
@@ -153,6 +182,12 @@ public class RecordingService : IEagerService, IDisposable
             currentLevel?.WorkshopID ?? 0,
             currentLevel?.IsAdventureLevel ?? false,
             currentLevel?.UseAvonturenLevel ?? false);
+        if (!_configService.CaptureValidationFixtures.Value && !ZeepkistNetwork.IsConnectedToGame &&
+            workshopId == null && currentLevel is not { IsAdventureLevel: true } and not { UseAvonturenLevel: true })
+        {
+            _logger.LogInformation("Discarding offline record without an Adventure or Workshop level");
+            return null;
+        }
         WinCompare.Result result = PlayerManager.Instance.currentMaster.playerResults.First();
         List<float> splits = result.split_times.Select(x => x.time).ToList();
         List<float> speeds = result.split_times.Select(x => x.velocity).ToList();
@@ -262,6 +297,7 @@ public class RecordingService : IEagerService, IDisposable
         RacingApi.RoundEnded -= OnRoundEnded;
         RacingApi.Quit -= OnRoundEnded;
         MultiplayerApi.DisconnectedFromGame -= OnRoundEnded;
+        RecordingTimingControls.Used -= OnRestrictedTimingUsed;
         _activeGhostRecorder?.Stop();
         _activeGhostRecorder = null;
         _publishing.Dispose();
